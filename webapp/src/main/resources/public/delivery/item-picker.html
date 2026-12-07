@@ -5,7 +5,9 @@
   item-picker.js takes over, strips the raw controls' name so only the tray's hidden inputs submit,
   and manages chips, focus, and the live "available at pickup" refresh.
 -->
-<div class="item-picker" data-available-items-url="/dispatch/deliveries/available-items">
+<div class="item-picker"
+     data-available-items-url="/dispatch/deliveries/available-items"
+     data-matched-items-url="/dispatch/deliveries/matched-items">
   <span class="item-picker-heading">Items</span>
 
   <div class="item-tray" id="item-tray" role="list" aria-label="Items on this delivery">
@@ -33,7 +35,10 @@
       {{#pickupSiteChosen}}No items recorded at this site — use catalog search below.{{/pickupSiteChosen}}
       {{^pickupSiteChosen}}Choose a pickup site to see its available items.{{/pickupSiteChosen}}
     </p>
-    <button type="button" class="nav-button item-select-all {{^pickupHasItems}}hidden{{/pickupHasItems}}" id="item-select-all">Add all available</button>
+    <div class="item-available-actions {{^pickupHasItems}}hidden{{/pickupHasItems}}" id="item-available-actions">
+      <button type="button" class="nav-button item-select-all" id="item-select-all">Add all available</button>
+      <button type="button" class="nav-button item-match-all" id="item-match-all">Add all matched</button>
+    </div>
   </fieldset>
 
   <label class="item-catalog">

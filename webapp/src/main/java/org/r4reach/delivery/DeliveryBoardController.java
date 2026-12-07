@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
 import org.r4reach.auth.LoggedInAdvice;
 import org.r4reach.auth.UserRole;
@@ -32,7 +31,6 @@ import org.springframework.web.servlet.ModelAndView;
  * login-gates; the dispatch landing page links here.
  */
 @Controller
-@Slf4j
 @AllArgsConstructor
 public class DeliveryBoardController {
 
@@ -41,8 +39,8 @@ public class DeliveryBoardController {
   public static final String PATH_NEW = "/dispatch/deliveries/new";
   public static final String PATH_CREATE = "/dispatch/deliveries/create";
   public static final String PATH_AVAILABLE_ITEMS = "/dispatch/deliveries/available-items";
+  public static final String PATH_MATCHED_ITEMS = "/dispatch/deliveries/matched-items";
   public static final String PATH_DETAIL = "/dispatch/deliveries/{publicUrlKey}";
-  public static final String PATH_MATCH_GOODS = "/dispatch/deliveries/{publicUrlKey}/match-goods";
 
   /** The dispatcher detail (read/write) page for one delivery. */
   public static String buildDetailLink(String publicUrlKey) {
@@ -217,13 +215,37 @@ public class DeliveryBoardController {
     return ResponseEntity.ok(DeliveryDao.fetchAvailableItemNamesForSite(jdbi, fromSiteId));
   }
 
+  /**
+   * JSON list of the item names that the drop-off site needs and the pickup site has available to
+   * give (reusing {@link NeedsMatchingController#computeNeedsMatch}) — drives the picker's "Add all
+   * matched" action on both the create and edit forms.
+   */
+  @GetMapping(PATH_MATCHED_ITEMS)
+  @ResponseBody
+  ResponseEntity<List<String>> matchedItems(
+      @ModelAttribute(LoggedInAdvice.USER_ROLES) List<UserRole> roles,
+      @RequestParam(required = false) Long fromSiteId,
+      @RequestParam(required = false) Long toSiteId) {
+    if (!UserRole.canManageDeliveries(roles)) {
+      return ResponseEntity.status(403).build();
+    }
+    if (fromSiteId == null || toSiteId == null) {
+      return ResponseEntity.ok(List.of());
+    }
+    Optional<Long> fromWssId = DeliveryDao.fetchSiteWssId(jdbi, fromSiteId);
+    Optional<Long> toWssId = DeliveryDao.fetchSiteWssId(jdbi, toSiteId);
+    if (fromWssId.isEmpty() || toWssId.isEmpty()) {
+      return ResponseEntity.ok(List.of());
+    }
+    return ResponseEntity.ok(
+        NeedsMatchingController.computeNeedsMatch(jdbi, fromWssId.get(), toWssId.get()));
+  }
+
   /** The dispatcher read/write detail page for one delivery (reached from a kanban card). */
   @GetMapping(PATH_DETAIL)
   ModelAndView detail(
       @ModelAttribute(LoggedInAdvice.USER_ROLES) List<UserRole> roles,
-      @PathVariable("publicUrlKey") String publicUrlKey,
-      @RequestParam(required = false) Integer matchAdded,
-      @RequestParam(required = false) Integer matchCandidates) {
+      @PathVariable("publicUrlKey") String publicUrlKey) {
     if (!UserRole.canManageDeliveries(roles)) {
       return new ModelAndView("redirect:/");
     }
@@ -236,20 +258,6 @@ public class DeliveryBoardController {
         DeliveryStatus.fromAirtableName(delivery.getDeliveryStatus())
             .orElse(DeliveryStatus.CREATING_DISPATCH);
 
-    String matchMessage = null;
-    Boolean matchIsError = null;
-    if (matchAdded != null) {
-      matchIsError = false;
-      if (matchAdded > 0) {
-        matchMessage = "Added " + matchAdded + (matchAdded == 1 ? " item" : " items");
-      } else if (matchCandidates != null && matchCandidates > 0) {
-        matchMessage = "No new items to add — all matched goods are already on this delivery";
-      } else {
-        matchMessage = "No matching goods found between these sites";
-        matchIsError = true;
-      }
-    }
-
     return detailForm(
         delivery,
         delivery.getFromSiteId(),
@@ -260,9 +268,7 @@ public class DeliveryBoardController {
         delivery.getDispatcherWssUserId(),
         delivery.getDriverWssUserId(),
         delivery.getItemList(),
-        null,
-        matchMessage,
-        matchIsError);
+        null);
   }
 
   /** Persists dispatcher edits to a delivery and its item list, then reloads the detail page. */
@@ -303,9 +309,7 @@ public class DeliveryBoardController {
           dispatcherUserId,
           driverUserId,
           cleanedItems,
-          "Pickup and drop-off sites are both required.",
-          null,
-          null);
+          "Pickup and drop-off sites are both required.");
     }
 
     DeliveryDao.updateDelivery(
@@ -325,59 +329,6 @@ public class DeliveryBoardController {
   }
 
   /**
-   * Dispatcher action: add the goods the drop-off needs that the pickup has available (the app's
-   * needs match, reused from {@link NeedsMatchingController}) to this delivery's items, skipping
-   * any already present. Role-gated like the rest of the board; redirects back to the detail page
-   * with the outcome so the picker can report what was added.
-   */
-  @PostMapping(PATH_MATCH_GOODS)
-  ModelAndView matchGoods(
-      @ModelAttribute(LoggedInAdvice.USER_ROLES) List<UserRole> roles,
-      @PathVariable("publicUrlKey") String publicUrlKey) {
-    if (!UserRole.canManageDeliveries(roles)) {
-      return new ModelAndView("redirect:/");
-    }
-    Optional<Delivery> found = DeliveryDao.fetchDeliveryByPublicKey(jdbi, publicUrlKey);
-    if (found.isEmpty()) {
-      return new ModelAndView("redirect:" + PATH_BOARD);
-    }
-    Delivery delivery = found.get();
-
-    Long fromWssId =
-        delivery.getFromSiteId() == null
-            ? null
-            : DeliveryDao.fetchSiteWssId(jdbi, delivery.getFromSiteId()).orElse(null);
-    Long toWssId =
-        delivery.getToSiteId() == null
-            ? null
-            : DeliveryDao.fetchSiteWssId(jdbi, delivery.getToSiteId()).orElse(null);
-
-    // Both endpoints must be WSS-registered sites for a match to be possible; deliveries to/from
-    // external sites simply add nothing.
-    int candidates = 0;
-    int added = 0;
-    if (fromWssId != null && toWssId != null) {
-      List<String> matchedItems =
-          NeedsMatchingController.computeNeedsMatch(jdbi, fromWssId, toWssId);
-      candidates = matchedItems.size();
-      added = DeliveryDao.addItemsToDelivery(jdbi, publicUrlKey, matchedItems);
-      log.info(
-          "Matched goods for delivery {}: {} candidate(s), {} newly added",
-          publicUrlKey,
-          candidates,
-          added);
-    }
-
-    return new ModelAndView(
-        "redirect:"
-            + buildDetailLink(publicUrlKey)
-            + "?matchAdded="
-            + added
-            + "&matchCandidates="
-            + candidates);
-  }
-
-  /**
    * Builds the dispatcher detail (read/write) page for a delivery, populating the edit form from
    * the supplied field values (the delivery's stored values on a GET, or a rejected submission's
    * values on a failed save).
@@ -392,9 +343,7 @@ public class DeliveryBoardController {
       Long dispatcherUserId,
       Long driverUserId,
       List<String> selectedItemNames,
-      String errorMessage,
-      String matchMessage,
-      Boolean matchIsError) {
+      String errorMessage) {
     Map<String, Object> params = new HashMap<>();
     params.put("publicKey", delivery.getPublicKey());
     params.put("deliveryId", delivery.getDeliveryNumber());
@@ -418,10 +367,6 @@ public class DeliveryBoardController {
     putItemPickerParams(params, selectedItemNames, fromSiteId);
     if (errorMessage != null) {
       params.put("errorMessage", errorMessage);
-    }
-    if (matchMessage != null) {
-      params.put("matchMessage", matchMessage);
-      params.put("matchMessageIsError", Boolean.TRUE.equals(matchIsError));
     }
     return new ModelAndView("delivery/delivery-detail", params);
   }

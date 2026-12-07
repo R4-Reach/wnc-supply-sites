@@ -21,12 +21,8 @@
 <div class="detail-toolbar">
   <span class="detail-status">Status: <strong>{{deliveryStatusLabel}}</strong></span>
   <a class="nav-button" href="{{publicManifestUrl}}" target="_blank" rel="noopener">Preview manifest</a>
-  <a class="nav-button" href="{{dispatcherManifestUrl}}">Send / manage confirmations</a>
+  <a class="nav-button" href="{{dispatcherManifestUrl}}" target="_blank" rel="noopener">Send / manage confirmations</a>
 </div>
-
-{{#matchMessage}}
-<div class="{{#matchMessageIsError}}errorMessage{{/matchMessageIsError}}{{^matchMessageIsError}}confirm-message{{/matchMessageIsError}} form-error">{{matchMessage}}</div>
-{{/matchMessage}}
 
 {{#missingData}}
 {{#-first}}
@@ -59,7 +55,7 @@
 
   <label>
     Drop Off Site <span class="required">*</span>
-    <select name="toSiteId" required>
+    <select name="toSiteId" id="toSiteId" required>
       <option value="">&mdash; select a site &mdash;</option>
       {{#sitesTo}}
       <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>
@@ -112,11 +108,6 @@
     <button type="submit" class="nav-button">Save changes</button>
     <a href="/dispatch/deliveries">Cancel</a>
   </div>
-</form>
-
-<form class="match-goods-form" method="post" action="/dispatch/deliveries/{{publicKey}}/match-goods">
-  <button type="submit" class="nav-button">Add matched goods (pickup has &amp; drop-off needs)</button>
-  <span class="match-goods-note">Saves and reloads — save your edits first.</span>
 </form>
 
 <script src="/item-picker.js"></script>

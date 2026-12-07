@@ -1,7 +1,10 @@
 package org.r4reach.delivery;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.r4reach.TestConfiguration.jdbiTest;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -47,10 +50,20 @@ class DeliveryPageRenderTest {
   }
 
   @Test
+  void boardRendersWithNewTabCardLinks() throws Exception {
+    mockMvc
+        .perform(get("/dispatch/deliveries").header("host", "localhost").cookie(authCookie))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("target=\"_blank\" rel=\"noopener\"")));
+  }
+
+  @Test
   void createFormRenders() throws Exception {
     mockMvc
         .perform(get("/dispatch/deliveries/new").header("host", "localhost").cookie(authCookie))
-        .andExpect(status().isOk());
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("id=\"item-match-all\"")))
+        .andExpect(content().string(containsString("id=\"toSiteId\"")));
   }
 
   @Test
@@ -69,7 +82,15 @@ class DeliveryPageRenderTest {
     mockMvc
         .perform(
             get("/dispatch/deliveries/" + publicKey).header("host", "localhost").cookie(authCookie))
-        .andExpect(status().isOk());
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("id=\"item-match-all\"")))
+        .andExpect(content().string(containsString("id=\"toSiteId\"")))
+        .andExpect(
+            content()
+                .string(
+                    containsString(
+                        "target=\"_blank\" rel=\"noopener\">Send / manage confirmations</a>")))
+        .andExpect(content().string(not(containsString("match-goods-form"))));
   }
 
   @Test
