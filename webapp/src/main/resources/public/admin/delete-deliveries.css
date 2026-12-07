@@ -1,0 +1,132 @@
+.delete-deliveries-container {
+  max-width: 860px;
+  margin: 1rem auto 2rem;
+  padding: 0 1rem;
+}
+
+.delete-section {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 1rem 1.25rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.delete-section legend {
+  font-weight: bold;
+  font-size: 1.05rem;
+  padding: 0 0.5rem;
+}
+
+.delete-hint {
+  margin: 0 0 0.75rem;
+  color: var(--neutral-muted-text);
+  font-size: 0.9rem;
+}
+
+.lookup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.lookup-row label {
+  font-weight: 600;
+}
+
+.lookup-row input {
+  flex: 1 1 240px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.delete-success {
+  margin-bottom: 1rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--available);
+  background: var(--available-bg);
+  color: var(--available);
+  border-radius: 6px;
+}
+
+.delete-banner {
+  margin-bottom: 1rem;
+}
+
+.delete-warning {
+  margin-bottom: 1rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--warning);
+  background: var(--highlight-soft);
+  color: var(--warning);
+  border-radius: 6px;
+}
+
+.delete-preview {
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.delete-preview h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  color: var(--danger);
+}
+
+.delete-danger-note {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.delete-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.delete-preview-table th,
+.delete-preview-table td {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--neutral-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.delete-preview-table th {
+  background: var(--table-head-bg);
+  color: var(--table-head-text);
+}
+
+.delete-preview-table tbody tr:nth-child(odd) {
+  background: var(--row-odd);
+}
+
+.delete-preview-table tbody tr:nth-child(even) {
+  background: var(--row-even);
+}
+
+.confirm-delete-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.delete-confirm-button {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: bold;
+}
