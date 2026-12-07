@@ -33,8 +33,7 @@
     <div class="kanban-cards" data-status="{{statusName}}">
       {{#deliveries}}
       <article class="kanban-card" draggable="true" data-public-key="{{publicKey}}">
-        <a class="kanban-card-title" href="/dispatch/deliveries/{{publicKey}}" target="_blank" rel="noopener">{{#deliveryDate}}{{.}} {{/deliveryDate}}(#{{deliveryNumber}}) {{fromSite}} &rarr; {{toSite}}</a>
-        <a class="kanban-card-title" href="/dispatch/deliveries/{{publicKey}}">{{#deliveryDate}}{{.}} {{/deliveryDate}}(#{{deliveryNumber}}) {{#fromSite}}{{.}}{{/fromSite}} &rarr; {{#toSite}}{{.}}{{/toSite}}</a>
+        <a class="kanban-card-title" href="/dispatch/deliveries/{{publicKey}}" target="_blank" rel="noopener">{{#deliveryDate}}{{.}} {{/deliveryDate}}(#{{deliveryNumber}}) {{#fromSite}}{{.}}{{/fromSite}} &rarr; {{#toSite}}{{.}}{{/toSite}}</a>
         <dl class="kanban-card-fields">
           <div><dt>Delivery Date</dt><dd>{{#deliveryDate}}{{.}}{{/deliveryDate}}</dd></div>
           <div><dt>Pick Up Site</dt><dd>{{#fromSite}}{{.}}{{/fromSite}}</dd></div>
