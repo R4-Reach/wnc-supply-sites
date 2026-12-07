@@ -295,6 +295,18 @@ class DeliveryBoardControllerTest {
   }
 
   @Test
+  void availableItemsIncludesFoodPantryOversupplyButNotAvailable() {
+    long siteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.FOOD_PANTRY));
+    TestConfiguration.addItemToSite(siteId, ItemStatus.AVAILABLE, "water", -934);
+    TestConfiguration.addItemToSite(siteId, ItemStatus.OVERSUPPLY, "batteries", -935);
+
+    var response = controller.availableItems(DISPATCHER, siteId);
+
+    assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+    assertThat(response.getBody()).containsExactly("batteries");
+  }
+
+  @Test
   void availableItemsForbiddenWhenNotDispatcher() {
     assertThat(controller.availableItems(NOT_DISPATCHER, 1L).getStatusCode().value())
         .isEqualTo(403);

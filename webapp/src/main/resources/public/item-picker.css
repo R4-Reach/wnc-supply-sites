@@ -111,6 +111,10 @@
   align-items: center;
 }
 
+.item-available-actions.hidden {
+  display: none;
+}
+
 .item-catalog {
   display: flex;
   flex-direction: column;

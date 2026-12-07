@@ -19,6 +19,7 @@ import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.statement.StatementContext;
+import org.r4reach.incoming.webhook.NeedsMatchingController;
 import org.r4reach.util.PhoneNumberUtil;
 import org.r4reach.util.PiiCrypto;
 import org.r4reach.util.SecretCodeGenerator;
@@ -83,14 +84,14 @@ public class DeliveryDao {
 
   /**
    * The inventory item names a pickup site has to give, as the picker's "available at this site"
-   * suggestions. Mirrors the giveable-goods rule used by needs matching (see {@link
-   * org.r4reach.incoming.webhook.NeedsMatchingController#computeNeedsMatch}): a supply hub can give
-   * items marked available or oversupply; a distribution center only its oversupply. Ordered by
-   * name.
+   * suggestions. Uses {@link NeedsMatchingController#GIVEABLE_ITEM_FILTER}: a supply hub can give
+   * items marked available or oversupply; any other site type (distribution center, food pantry)
+   * can give its oversupply. Ordered by name.
    */
   public static List<String> fetchAvailableItemNamesForSite(Jdbi jdbi, long siteId) {
     String query =
-        """
+        String.format(
+            """
         select i.name
         from site_item si
         join site s on s.id = si.site_id
@@ -98,14 +99,10 @@ public class DeliveryDao {
         join item_status its on its.id = si.item_status_id
         join item i on i.id = si.item_id
         where s.id = :siteId
-          and
-          (
-            ( upper(st.name) = 'SUPPLY HUB' and upper(its.name) in ('AVAILABLE', 'OVERSUPPLY') )
-            or
-            ( upper(st.name) = 'DISTRIBUTION CENTER' and upper(its.name) = 'OVERSUPPLY' )
-          )
+          and %s
         order by lower(i.name)
-        """;
+        """,
+            NeedsMatchingController.GIVEABLE_ITEM_FILTER);
     return jdbi.withHandle(
         handle -> handle.createQuery(query).bind("siteId", siteId).mapTo(String.class).list());
   }
