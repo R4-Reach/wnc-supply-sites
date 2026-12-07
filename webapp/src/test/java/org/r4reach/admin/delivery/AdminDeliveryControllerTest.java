@@ -79,10 +79,7 @@ class AdminDeliveryControllerTest {
   void lookupAndDeleteRemovesDeliveriesItemsAndConfirmations() throws Exception {
     long siteId =
         jdbiTest.withHandle(
-            h ->
-                h.createQuery("select id from site where name = 'site2'")
-                    .mapTo(Long.class)
-                    .one());
+            h -> h.createQuery("select id from site where name = 'site2'").mapTo(Long.class).one());
     String key1 =
         DeliveryDao.createDelivery(
             jdbiTest,
