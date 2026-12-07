@@ -39,7 +39,7 @@
 
   <label>
     Drop Off Site <span class="required">*</span>
-    <select name="toSiteId" required>
+    <select name="toSiteId" id="toSiteId" required>
       <option value="">&mdash; select a site &mdash;</option>
       {{#sitesTo}}
       <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>

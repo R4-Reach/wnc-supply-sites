@@ -13,7 +13,6 @@ import org.r4reach.auth.UserRole;
 import org.r4reach.data.ItemStatus;
 import org.r4reach.data.SiteType;
 import org.r4reach.dispatch.DispatchDao;
-import org.springframework.web.servlet.ModelAndView;
 
 class DeliveryBoardControllerTest {
 
@@ -177,7 +176,7 @@ class DeliveryBoardControllerTest {
   void detailRendersEditFormForExistingDelivery() {
     var delivery = DeliveryHelper.withNewDelivery();
 
-    var view = controller.detail(DISPATCHER, delivery.getPublicKey(), null, null);
+    var view = controller.detail(DISPATCHER, delivery.getPublicKey());
 
     assertThat(view.getViewName()).isEqualTo("delivery/delivery-detail");
     assertThat(view.getModel())
@@ -191,13 +190,13 @@ class DeliveryBoardControllerTest {
   @Test
   void detailRedirectsWhenNotDispatcher() {
     var delivery = DeliveryHelper.withNewDelivery();
-    assertThat(controller.detail(NOT_DISPATCHER, delivery.getPublicKey(), null, null).getViewName())
+    assertThat(controller.detail(NOT_DISPATCHER, delivery.getPublicKey()).getViewName())
         .isEqualTo("redirect:/");
   }
 
   @Test
   void detailRedirectsToBoardWhenDeliveryMissing() {
-    assertThat(controller.detail(DISPATCHER, "does-not-exist", null, null).getViewName())
+    assertThat(controller.detail(DISPATCHER, "does-not-exist").getViewName())
         .isEqualTo("redirect:/dispatch/deliveries");
   }
 
@@ -296,21 +295,33 @@ class DeliveryBoardControllerTest {
   }
 
   @Test
+  void availableItemsIncludesFoodPantryOversupplyButNotAvailable() {
+    long siteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.FOOD_PANTRY));
+    TestConfiguration.addItemToSite(siteId, ItemStatus.AVAILABLE, "water", -934);
+    TestConfiguration.addItemToSite(siteId, ItemStatus.OVERSUPPLY, "batteries", -935);
+
+    var response = controller.availableItems(DISPATCHER, siteId);
+
+    assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+    assertThat(response.getBody()).containsExactly("batteries");
+  }
+
+  @Test
   void availableItemsForbiddenWhenNotDispatcher() {
     assertThat(controller.availableItems(NOT_DISPATCHER, 1L).getStatusCode().value())
         .isEqualTo(403);
   }
 
   /**
-   * The dispatcher "match goods" action: it reuses the needs match (pickup's available supply
-   * intersected with the drop-off's needs) and adds the matched goods to the delivery, skipping
-   * goods already on it, then reloads the detail page.
+   * The dispatcher "matched items" lookup: reuses the needs match (pickup's giveable supply
+   * intersected with the drop-off's needs) to power the live "Add all matched" picker button on
+   * both the create and detail pages.
    */
   @Nested
-  class MatchGoods {
+  class MatchedItems {
 
     @Test
-    void addsMatchedGoodsWithoutDuplicates() {
+    void returnsMatchedGoodsBetweenPickupAndDropOff() {
       long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
       TestConfiguration.addItemToSite(fromSiteId, ItemStatus.AVAILABLE, "water", -901);
       TestConfiguration.addItemToSite(fromSiteId, ItemStatus.AVAILABLE, "gloves", -902);
@@ -322,30 +333,14 @@ class DeliveryBoardControllerTest {
       TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "batteries", -905);
       TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "soap", -906);
 
-      String publicKey =
-          DeliveryDao.createDelivery(
-              jdbiTest,
-              DeliveryDao.CreateDeliveryRequest.builder()
-                  .fromSiteId(fromSiteId)
-                  .toSiteId(toSiteId)
-                  .deliveryStatus(DeliveryStatus.CREATING_DISPATCH)
-                  .items(List.of("gloves"))
-                  .build());
+      var response = controller.matchedItems(DISPATCHER, fromSiteId, toSiteId);
 
-      ModelAndView result = controller.matchGoods(DISPATCHER, publicKey);
-
-      assertThat(result.getViewName())
-          .isEqualTo(
-              "redirect:/dispatch/deliveries/" + publicKey + "?matchAdded=1&matchCandidates=2");
-      assertThat(fetchItems(publicKey)).containsExactlyInAnyOrder("gloves", "batteries");
-
-      // Re-running is idempotent: the already-added goods are not duplicated.
-      controller.matchGoods(DISPATCHER, publicKey);
-      assertThat(fetchItems(publicKey)).containsExactlyInAnyOrder("gloves", "batteries");
+      assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+      assertThat(response.getBody()).containsExactlyInAnyOrder("gloves", "batteries");
     }
 
     @Test
-    void noMatchesAddsNothing() {
+    void returnsEmptyWhenNoMatches() {
       long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
       TestConfiguration.addItemToSite(fromSiteId, ItemStatus.AVAILABLE, "water", -911);
 
@@ -353,29 +348,22 @@ class DeliveryBoardControllerTest {
           TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.DISTRIBUTION_CENTER));
       TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "soap", -912);
 
-      String publicKey =
-          DeliveryDao.createDelivery(
-              jdbiTest,
-              DeliveryDao.CreateDeliveryRequest.builder()
-                  .fromSiteId(fromSiteId)
-                  .toSiteId(toSiteId)
-                  .deliveryStatus(DeliveryStatus.CREATING_DISPATCH)
-                  .build());
+      var response = controller.matchedItems(DISPATCHER, fromSiteId, toSiteId);
 
-      controller.matchGoods(DISPATCHER, publicKey);
+      assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+      assertThat(response.getBody()).isEmpty();
+    }
 
-      assertThat(fetchItems(publicKey)).isEmpty();
+    @Test
+    void returnsEmptyWhenEitherSiteMissing() {
+      assertThat(controller.matchedItems(DISPATCHER, null, 1L).getBody()).isEmpty();
+      assertThat(controller.matchedItems(DISPATCHER, 1L, null).getBody()).isEmpty();
     }
 
     @Test
     void forbiddenWhenNotDispatcher() {
-      var delivery = DeliveryHelper.withNewDelivery();
-      assertThat(controller.matchGoods(NOT_DISPATCHER, delivery.getPublicKey()).getViewName())
-          .isEqualTo("redirect:/");
-    }
-
-    private List<String> fetchItems(String publicKey) {
-      return DeliveryDao.fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow().getItemList();
+      assertThat(controller.matchedItems(NOT_DISPATCHER, 1L, 2L).getStatusCode().value())
+          .isEqualTo(403);
     }
   }
 

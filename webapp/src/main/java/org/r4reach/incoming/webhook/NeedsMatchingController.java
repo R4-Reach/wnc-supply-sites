@@ -12,6 +12,20 @@ import org.jdbi.v3.core.Jdbi;
  */
 public final class NeedsMatchingController {
 
+  /**
+   * SQL predicate selecting items a pickup site can give (expects {@code site_type st} and {@code
+   * item_status its} aliases): any site type can give {@code OVERSUPPLY}, and a {@code SUPPLY HUB}
+   * can also give {@code AVAILABLE}.
+   */
+  public static final String GIVEABLE_ITEM_FILTER =
+      """
+      (
+        upper(its.name) = 'OVERSUPPLY'
+        or
+        ( upper(st.name) = 'SUPPLY HUB' and upper(its.name) = 'AVAILABLE' )
+      )
+      """;
+
   private NeedsMatchingController() {}
 
   /**
@@ -21,7 +35,8 @@ public final class NeedsMatchingController {
    */
   public static List<String> computeNeedsMatch(Jdbi jdbi, long fromSiteWssId, long toSiteWssId) {
     String availableItemsQuery =
-        """
+        String.format(
+            """
         select
           si.item_id
         from site_item si
@@ -29,13 +44,9 @@ public final class NeedsMatchingController {
         join site_type st on st.id = s.site_type_id
         join item_status its on its.id = si.item_status_id
         where s.wss_id = :fromSiteWssId
-          and
-          (
-            ( upper(st.name) = 'SUPPLY HUB' and upper(its.name) in ('AVAILABLE', 'OVERSUPPLY') )
-            or
-            ( upper(st.name) = 'DISTRIBUTION CENTER' and upper(its.name) = 'OVERSUPPLY' )
-          )
-        """;
+          and %s
+        """,
+            GIVEABLE_ITEM_FILTER);
     List<Long> itemIdsAvailable =
         jdbi.withHandle(
             handle ->

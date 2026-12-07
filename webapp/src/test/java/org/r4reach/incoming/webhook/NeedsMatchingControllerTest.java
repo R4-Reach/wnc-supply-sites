@@ -99,6 +99,21 @@ class NeedsMatchingControllerTest {
     assertThat(results).containsExactly("batteries", "heater");
   }
 
+  @Test
+  void supplyMatchingFromFoodPantryOversupply() {
+    long foodPantryId =
+        TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.FOOD_PANTRY));
+    long foodPantryWssId =
+        SiteDetailDao.lookupSiteById(TestConfiguration.jdbiTest, foodPantryId).getWssId();
+    TestConfiguration.addItemToSite(foodPantryId, ItemStatus.AVAILABLE, "gloves", -231);
+    TestConfiguration.addItemToSite(foodPantryId, ItemStatus.OVERSUPPLY, "batteries", -232);
+
+    var results =
+        NeedsMatchingController.computeNeedsMatch(
+            TestConfiguration.jdbiTest, foodPantryWssId, toSiteWssId);
+    assertThat(results).containsExactly("batteries");
+  }
+
   /**
    * toSiteIdNoOverlap has no items needed that are available anywhere else. Result should always be
    * empty.

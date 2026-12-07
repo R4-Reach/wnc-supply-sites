@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,7 +19,9 @@ import lombok.NoArgsConstructor;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
+import org.jdbi.v3.core.statement.Query;
 import org.jdbi.v3.core.statement.StatementContext;
+import org.r4reach.incoming.webhook.NeedsMatchingController;
 import org.r4reach.util.PhoneNumberUtil;
 import org.r4reach.util.PiiCrypto;
 import org.r4reach.util.SecretCodeGenerator;
@@ -83,14 +86,14 @@ public class DeliveryDao {
 
   /**
    * The inventory item names a pickup site has to give, as the picker's "available at this site"
-   * suggestions. Mirrors the giveable-goods rule used by needs matching (see {@link
-   * org.r4reach.incoming.webhook.NeedsMatchingController#computeNeedsMatch}): a supply hub can give
-   * items marked available or oversupply; a distribution center only its oversupply. Ordered by
-   * name.
+   * suggestions. Uses {@link NeedsMatchingController#GIVEABLE_ITEM_FILTER}: a supply hub can give
+   * items marked available or oversupply; any other site type (distribution center, food pantry)
+   * can give its oversupply. Ordered by name.
    */
   public static List<String> fetchAvailableItemNamesForSite(Jdbi jdbi, long siteId) {
     String query =
-        """
+        String.format(
+            """
         select i.name
         from site_item si
         join site s on s.id = si.site_id
@@ -98,14 +101,10 @@ public class DeliveryDao {
         join item_status its on its.id = si.item_status_id
         join item i on i.id = si.item_id
         where s.id = :siteId
-          and
-          (
-            ( upper(st.name) = 'SUPPLY HUB' and upper(its.name) in ('AVAILABLE', 'OVERSUPPLY') )
-            or
-            ( upper(st.name) = 'DISTRIBUTION CENTER' and upper(its.name) = 'OVERSUPPLY' )
-          )
+          and %s
         order by lower(i.name)
-        """;
+        """,
+            NeedsMatchingController.GIVEABLE_ITEM_FILTER);
     return jdbi.withHandle(
         handle -> handle.createQuery(query).bind("siteId", siteId).mapTo(String.class).list());
   }
@@ -535,8 +534,59 @@ public class DeliveryDao {
         Map.of("id", canonical, "driverPhoneHmac", PiiCrypto.blindIndex(canonical)));
   }
 
+  public static List<Delivery> fetchDeliveriesByNumbers(Jdbi jdbi, List<Long> deliveryNumbers) {
+    if (deliveryNumbers == null || deliveryNumbers.isEmpty()) {
+      return List.of();
+    }
+    return fetchDeliveries(
+        jdbi,
+        "d.wss_id in (<deliveryNumbers>)",
+        query -> query.bindList("deliveryNumbers", deliveryNumbers));
+  }
+
+  /**
+   * Permanently removes the deliveries matching {@code deliveryNumbers} (their {@code wss_id}
+   * numbers) along with their items and confirmation rows inside one transaction. Returns the
+   * number of {@code delivery} rows deleted.
+   */
+  public static int deleteDeliveriesByNumbers(Jdbi jdbi, List<Long> deliveryNumbers) {
+    if (deliveryNumbers == null || deliveryNumbers.isEmpty()) {
+      return 0;
+    }
+    return jdbi.inTransaction(
+        handle -> {
+          List<Long> deliveryIds =
+              handle
+                  .createQuery("select id from delivery where wss_id in (<deliveryNumbers>)")
+                  .bindList("deliveryNumbers", deliveryNumbers)
+                  .mapTo(Long.class)
+                  .list();
+          if (deliveryIds.isEmpty()) {
+            return 0;
+          }
+          handle
+              .createUpdate("delete from delivery_item where delivery_id in (<deliveryIds>)")
+              .bindList("deliveryIds", deliveryIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "delete from delivery_confirmation where delivery_id in (<deliveryIds>)")
+              .bindList("deliveryIds", deliveryIds)
+              .execute();
+          return handle
+              .createUpdate("delete from delivery where id in (<deliveryIds>)")
+              .bindList("deliveryIds", deliveryIds)
+              .execute();
+        });
+  }
+
   private static List<Delivery> fetchDeliveries(
       Jdbi jdbi, String whereClause, Map<String, Object> bindings) {
+    return fetchDeliveries(jdbi, whereClause, query -> bindings.forEach(query::bind));
+  }
+
+  private static List<Delivery> fetchDeliveries(
+      Jdbi jdbi, String whereClause, Consumer<Query> binder) {
     String select =
         String.format(
             """
@@ -602,7 +652,7 @@ public class DeliveryDao {
             .withHandle(
                 handle -> {
                   var query = handle.createQuery(select);
-                  bindings.forEach(query::bind);
+                  binder.accept(query);
                   return query.mapToBean(DeliveryData.class).list();
                 })
             .stream()

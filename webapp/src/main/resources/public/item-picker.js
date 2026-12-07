@@ -13,11 +13,16 @@
   const trayEmpty = picker.querySelector("#item-tray-empty");
   const availableList = picker.querySelector("#item-available-list");
   const availableEmpty = picker.querySelector("#item-available-empty");
+  const availableActions = picker.querySelector("#item-available-actions");
   const selectAllButton = picker.querySelector("#item-select-all");
+  const matchAllButton = picker.querySelector("#item-match-all");
   const catalogInput = picker.querySelector("#item-catalog-input");
   const catalogList = picker.querySelector("#item-catalog-list");
   const message = picker.querySelector("#item-picker-message");
   const availableItemsUrl = picker.dataset.availableItemsUrl;
+  const matchedItemsUrl = picker.dataset.matchedItemsUrl;
+  const fromSite = document.querySelector("#fromSiteId");
+  const toSite = document.querySelector("#toSiteId");
 
   // Lower-cased set of names currently on the delivery, for dedupe.
   const selected = new Set();
@@ -29,7 +34,8 @@
     catalog.set(option.value.toLowerCase(), option.value);
   });
 
-  function announce(text) {
+  function announce(text, isSuccess) {
+    message.classList.toggle("is-success", Boolean(isSuccess) && Boolean(text));
     message.textContent = text;
   }
 
@@ -139,11 +145,73 @@
 
   availableList.querySelectorAll("input[type=checkbox]").forEach(wireCheckbox);
 
+  function addItemsBatch(names, kindLabel) {
+    let addedCount = 0;
+    names.forEach((name) => {
+      if (!selected.has(name.toLowerCase()) && addItem(name, false)) {
+        addedCount++;
+      }
+    });
+    if (addedCount > 0) {
+      announce(
+        "Added "
+          + addedCount
+          + " "
+          + kindLabel
+          + (addedCount === 1 ? " item" : " items"),
+        true
+      );
+    } else {
+      announce("No new items to add — all " + kindLabel + " goods are already on this delivery");
+    }
+  }
+
   if (selectAllButton) {
     selectAllButton.addEventListener("click", () => {
-      availableList
-        .querySelectorAll("input[type=checkbox]")
-        .forEach((box) => addItem(box.value, false));
+      const names = Array.from(availableList.querySelectorAll("input[type=checkbox]")).map(
+        (box) => box.value
+      );
+      if (names.length > 0) {
+        addItemsBatch(names, "available");
+      }
+    });
+  }
+
+  if (matchAllButton && matchedItemsUrl) {
+    matchAllButton.addEventListener("click", () => {
+      const fromSiteId = fromSite ? fromSite.value : "";
+      const toSiteId = toSite ? toSite.value : "";
+      if (!fromSiteId || !toSiteId) {
+        announce("Choose both a pickup and drop-off site to match goods.");
+        return;
+      }
+      matchAllButton.disabled = true;
+      fetch(
+        matchedItemsUrl
+          + "?fromSiteId="
+          + encodeURIComponent(fromSiteId)
+          + "&toSiteId="
+          + encodeURIComponent(toSiteId)
+      )
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error("matched-items failed: " + response.status);
+          }
+          return response.json();
+        })
+        .then((names) => {
+          if (!Array.isArray(names) || names.length === 0) {
+            announce("No matching goods found between these sites");
+            return;
+          }
+          addItemsBatch(names, "matched");
+        })
+        .catch(() => {
+          announce("Could not load matched goods — try again.");
+        })
+        .finally(() => {
+          matchAllButton.disabled = false;
+        });
     });
   }
 
@@ -180,7 +248,6 @@
   });
 
   // Refresh the pickup-available checkboxes when the pickup site changes (create/edit forms).
-  const fromSite = document.querySelector("#fromSiteId");
   if (fromSite && availableItemsUrl) {
     fromSite.addEventListener("change", () => {
       const siteId = fromSite.value;
@@ -216,7 +283,9 @@
     availableEmpty.textContent = siteChosen
       ? "No items recorded at this site — use catalog search below."
       : "Choose a pickup site to see its available items.";
-    if (selectAllButton) {
+    if (availableActions) {
+      availableActions.classList.toggle("hidden", !hasItems);
+    } else if (selectAllButton) {
       selectAllButton.classList.toggle("hidden", !hasItems);
     }
   }

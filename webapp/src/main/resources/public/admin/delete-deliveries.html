@@ -1,0 +1,100 @@
+<html xmlns="http://www.w3.org/1999/html" lang="en">
+<head>
+  <title>WNC Supply Sites - Delete Deliveries</title>
+  <link rel="stylesheet" href="../style.css"/>
+  <link rel="stylesheet" href="../mobile.css"/>
+  <link rel="stylesheet" href="delete-deliveries.css"/>
+  {{> header-include }}
+</head>
+<body>
+{{> header }}
+
+<div class="page-sub-header horizontal">
+  <div class="back-link">
+    <a href="/admin">[&larr; Go Back]</a>
+  </div>
+  <span class="page-title-sub-header">Delete Deliveries</span>
+</div>
+
+<div class="delete-deliveries-container">
+
+  {{#deletedMessage}}
+  <div class="delete-success">{{.}}</div>
+  {{/deletedMessage}}
+
+  {{#errorMessage}}
+  <div class="errorMessage delete-banner">{{.}}</div>
+  {{/errorMessage}}
+
+  {{#missingMessage}}
+  <div class="delete-warning">{{.}}</div>
+  {{/missingMessage}}
+
+  <form class="lookup-form" method="get" action="/admin/deliveries">
+    <fieldset class="delete-section">
+      <legend>Look Up Deliveries to Delete</legend>
+      <p class="delete-hint">
+        Enter one or more delivery numbers separated by commas (for example: <code>1042, 1045</code>).
+        You will review the matching deliveries before anything is removed.
+      </p>
+      <div class="lookup-row">
+        <label for="delivery-numbers">Delivery numbers</label>
+        <input type="text"
+               id="delivery-numbers"
+               name="numbers"
+               value="{{numbersInput}}"
+               placeholder="e.g. 1042, 1045"
+               autocomplete="off"
+               required/>
+        <button type="submit" class="nav-button">Look up</button>
+      </div>
+    </fieldset>
+  </form>
+
+  {{#hasMatches}}
+  <section class="delete-preview">
+    <h2>Confirm Permanent Deletion ({{matchCountLabel}})</h2>
+    <p class="delete-danger-note">
+      This permanently deletes the delivery record(s) below along with their item lists and
+      confirmations. This cannot be undone.
+    </p>
+
+    <table class="delete-preview-table">
+      <thead>
+      <tr>
+        <th>Delivery #</th>
+        <th>Status</th>
+        <th>Date</th>
+        <th>Pick Up</th>
+        <th>Drop Off</th>
+        <th>Items</th>
+      </tr>
+      </thead>
+      <tbody>
+      {{#matches}}
+      <tr>
+        <td>#{{deliveryNumber}}</td>
+        <td>{{status}}</td>
+        <td>{{deliveryDate}}</td>
+        <td>{{fromSite}}</td>
+        <td>{{toSite}}</td>
+        <td>{{itemsSummary}}</td>
+      </tr>
+      {{/matches}}
+      </tbody>
+    </table>
+
+    <form class="confirm-delete-form" method="post" action="/admin/deliveries/delete">
+      <input type="hidden" name="confirmedNumbers" value="{{confirmedNumbers}}"/>
+      <button type="submit" class="nav-button delete-confirm-button">
+        Permanently delete {{matchCountLabel}}
+      </button>
+      <a href="/admin/deliveries">Cancel</a>
+    </form>
+  </section>
+  {{/hasMatches}}
+
+</div>
+
+</body>
+</html>

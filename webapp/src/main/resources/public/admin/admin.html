@@ -45,6 +45,16 @@
     </a>
   </div>
   {{/isSiteAdmin}}
+
+  {{#isDataAdmin}}
+  <div class="nav-button-container">
+    <a href="/admin/deliveries">
+      <button type="button" class="nav-button wide-button">
+        Delete Deliveries
+      </button>
+    </a>
+  </div>
+  {{/isDataAdmin}}
 </div>
 
 </body>
