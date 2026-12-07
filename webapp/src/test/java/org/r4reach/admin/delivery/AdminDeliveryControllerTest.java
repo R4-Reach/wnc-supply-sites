@@ -69,8 +69,7 @@ class AdminDeliveryControllerTest {
 
   @Test
   void pagesGateOnDataAdmin() {
-    assertThat(
-            controller.deleteDeliveriesPage(NOT_DATA_ADMIN, null, null, null).getViewName())
+    assertThat(controller.deleteDeliveriesPage(NOT_DATA_ADMIN, null, null, null).getViewName())
         .isEqualTo("redirect:/");
     assertThat(controller.deleteDeliveries(NOT_DATA_ADMIN, "-1").getViewName())
         .isEqualTo("redirect:/");
@@ -143,23 +142,22 @@ class AdminDeliveryControllerTest {
     // Existing seeded delivery BETA (-1) remains untouched.
     Optional<Delivery> beta = DeliveryDao.fetchDeliveryByPublicKey(jdbiTest, "BETA");
     assertThat(beta).isPresent();
-    assertThat(
-            jdbiTest.withHandle(
-                h ->
-                    h.createQuery(
-                            "select count(*) from delivery_confirmation where delivery_id in (<ids>)")
-                        .bindList("ids", List.of(id1, id2))
-                        .mapTo(Integer.class)
-                        .one()))
-        .isZero();
-    assertThat(
-            jdbiTest.withHandle(
-                h ->
-                    h.createQuery(
-                            "select count(*) from delivery_item where delivery_id in (<ids>)")
-                        .bindList("ids", List.of(id1, id2))
-                        .mapTo(Integer.class)
-                        .one()))
-        .isZero();
+    int remainingConfirmations =
+        jdbiTest.withHandle(
+            h ->
+                h.createQuery(
+                        "select count(*) from delivery_confirmation where delivery_id in (<ids>)")
+                    .bindList("ids", List.of(id1, id2))
+                    .mapTo(Integer.class)
+                    .one());
+    assertThat(remainingConfirmations).isZero();
+    int remainingItems =
+        jdbiTest.withHandle(
+            h ->
+                h.createQuery("select count(*) from delivery_item where delivery_id in (<ids>)")
+                    .bindList("ids", List.of(id1, id2))
+                    .mapTo(Integer.class)
+                    .one());
+    assertThat(remainingItems).isZero();
   }
 }

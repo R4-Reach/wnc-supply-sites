@@ -41,8 +41,7 @@ class DomainNameInterceptorTest {
   @Test
   void preHandle_defaultConfig_onlyAllowsWncAndLocalhost() throws Exception {
     DomainNameInterceptor.DomainInterceptor defaultInterceptor =
-        new DomainNameInterceptor.DomainInterceptor(
-            DomainNameInterceptor.parseAllowedDomains(""));
+        new DomainNameInterceptor.DomainInterceptor(DomainNameInterceptor.parseAllowedDomains(""));
 
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.addHeader("host", "wnc-supply-sites.com");

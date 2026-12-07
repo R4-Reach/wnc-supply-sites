@@ -27,9 +27,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * Data-admin tool to permanently delete deliveries (for test runs or bad production data).
- * Requires typing the target delivery number(s) comma-separated, reviewing the matched deliveries,
- * and explicitly confirming deletion. Gated to {@link UserRole#DATA_ADMIN}.
+ * Data-admin tool to permanently delete deliveries (for test runs or bad production data). Requires
+ * typing the target delivery number(s) comma-separated, reviewing the matched deliveries, and
+ * explicitly confirming deletion. Gated to {@link UserRole#DATA_ADMIN}.
  */
 @Slf4j
 @Controller
@@ -91,8 +91,7 @@ public class AdminDeliveryController {
           model.put("matches", rows);
           model.put("confirmedNumbers", confirmed);
           model.put(
-              "matchCountLabel",
-              rows.size() + (rows.size() == 1 ? " delivery" : " deliveries"));
+              "matchCountLabel", rows.size() + (rows.size() == 1 ? " delivery" : " deliveries"));
         }
       }
     }
@@ -216,15 +215,11 @@ public class AdminDeliveryController {
 
     static DeliveryPreviewRow from(Delivery delivery) {
       String items =
-          delivery.getItemList().isEmpty()
-              ? "None"
-              : String.join(", ", delivery.getItemList());
+          delivery.getItemList().isEmpty() ? "None" : String.join(", ", delivery.getItemList());
       return new DeliveryPreviewRow(
           delivery.getDeliveryNumber(),
           Optional.ofNullable(delivery.getDeliveryStatus()).orElse("—"),
-          Optional.ofNullable(delivery.getDeliveryDate())
-              .filter(s -> !s.isBlank())
-              .orElse("—"),
+          Optional.ofNullable(delivery.getDeliveryDate()).filter(s -> !s.isBlank()).orElse("—"),
           Optional.ofNullable(delivery.getFromSite()).filter(s -> !s.isBlank()).orElse("—"),
           Optional.ofNullable(delivery.getToSite()).filter(s -> !s.isBlank()).orElse("—"),
           delivery.getItemList().size(),
