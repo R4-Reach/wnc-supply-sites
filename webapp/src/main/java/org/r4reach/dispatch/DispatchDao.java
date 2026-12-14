@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jdbi.v3.core.Jdbi;
+import org.r4reach.auth.UserRole;
 import org.r4reach.util.PhoneNumberUtil;
 import org.r4reach.util.PiiCrypto;
 
@@ -134,6 +135,16 @@ public class DispatchDao {
                   """)
               .bind("userId", userId)
               .execute();
+          handle
+              .createUpdate(
+                  """
+                  insert into wss_user_roles(wss_user_id, wss_user_role_id)
+                  values(:userId, (select id from wss_user_role where name = :role))
+                  on conflict (wss_user_id, wss_user_role_id) do nothing
+                  """)
+              .bind("userId", userId)
+              .bind("role", UserRole.DRIVER.name())
+              .execute();
         });
     return true;
   }
@@ -238,6 +249,70 @@ public class DispatchDao {
                 .bind("value", value)
                 .bind("wssId", wssId)
                 .execute());
+  }
+
+  public static List<DriverRow> fetchDriversByPhones(Jdbi jdbi, List<String> canonicalPhones) {
+    if (canonicalPhones == null || canonicalPhones.isEmpty()) {
+      return List.of();
+    }
+    List<String> phoneHmacs = canonicalPhones.stream().map(PiiCrypto::blindIndex).toList();
+    return jdbi
+        .withHandle(
+            handle ->
+                handle
+                    .createQuery(SELECT_ROWS + " where u.phone_hmac in (<phoneHmacs>)")
+                    .bindList("phoneHmacs", phoneHmacs)
+                    .mapToBean(DriverRow.class)
+                    .list())
+        .stream()
+        .map(DispatchDao::decryptIdentity)
+        .sorted(BY_NAME_THEN_PHONE)
+        .toList();
+  }
+
+  /**
+   * Removes the {@code driver} row and {@link UserRole#DRIVER} role for drivers matching {@code
+   * canonicalPhones}, leaving the backing {@code wss_user} login and other roles intact.
+   */
+  public static int deleteDriversByPhones(Jdbi jdbi, List<String> canonicalPhones) {
+    if (canonicalPhones == null || canonicalPhones.isEmpty()) {
+      return 0;
+    }
+    List<String> phoneHmacs = canonicalPhones.stream().map(PiiCrypto::blindIndex).toList();
+    return jdbi.inTransaction(
+        handle -> {
+          List<Long> userIds =
+              handle
+                  .createQuery(
+                      """
+                      select d.wss_user_id
+                      from driver d
+                      join wss_user u on u.id = d.wss_user_id
+                      where u.phone_hmac in (<phoneHmacs>)
+                      """)
+                  .bindList("phoneHmacs", phoneHmacs)
+                  .mapTo(Long.class)
+                  .list();
+          if (userIds.isEmpty()) {
+            return 0;
+          }
+          int deleted =
+              handle
+                  .createUpdate("delete from driver where wss_user_id in (<userIds>)")
+                  .bindList("userIds", userIds)
+                  .execute();
+          handle
+              .createUpdate(
+                  """
+                  delete from wss_user_roles
+                  where wss_user_id in (<userIds>)
+                    and wss_user_role_id = (select id from wss_user_role where name = :role)
+                  """)
+              .bindList("userIds", userIds)
+              .bind("role", UserRole.DRIVER.name())
+              .execute();
+          return deleted;
+        });
   }
 
   private static String trimToNull(String value) {

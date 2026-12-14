@@ -159,4 +159,106 @@ public class UserAdminDao {
                 .bind("role", role.name())
                 .execute());
   }
+
+  /** Fetches users matching any canonical phone number in {@code canonicalPhones}. */
+  public static List<UserData> fetchUsersByPhones(Jdbi jdbi, List<String> canonicalPhones) {
+    if (canonicalPhones == null || canonicalPhones.isEmpty()) {
+      return List.of();
+    }
+    List<String> phoneHmacs = canonicalPhones.stream().map(PiiCrypto::blindIndex).toList();
+    return jdbi
+        .withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select id, public_id publicId, phone_enc phone, name_enc name, removed
+                        from wss_user
+                        where phone_hmac in (<phoneHmacs>)
+                        """)
+                    .bindList("phoneHmacs", phoneHmacs)
+                    .mapToBean(UserData.class)
+                    .list())
+        .stream()
+        .map(UserAdminDao::decryptIdentity)
+        .sorted(USER_ORDER)
+        .toList();
+  }
+
+  /**
+   * Permanently deletes the users matching {@code canonicalPhones}, removing dependent roles, site
+   * memberships, auth keys, passcodes, and driver rows while unlinking nullable site/delivery user
+   * references. Returns the number of {@code wss_user} rows deleted.
+   */
+  public static int deleteUsersByPhones(Jdbi jdbi, List<String> canonicalPhones) {
+    if (canonicalPhones == null || canonicalPhones.isEmpty()) {
+      return 0;
+    }
+    List<String> phoneHmacs = canonicalPhones.stream().map(PiiCrypto::blindIndex).toList();
+    return jdbi.inTransaction(
+        handle -> {
+          List<Long> userIds =
+              handle
+                  .createQuery("select id from wss_user where phone_hmac in (<phoneHmacs>)")
+                  .bindList("phoneHmacs", phoneHmacs)
+                  .mapTo(Long.class)
+                  .list();
+          if (userIds.isEmpty()) {
+            return 0;
+          }
+          handle
+              .createUpdate("delete from wss_user_auth_key where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "delete from wss_user_pass_change_history where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate("delete from sms_passcode where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate("delete from wss_user_roles where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate("delete from wss_user_sites where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "update site set primary_contact_wss_user_id = null"
+                      + " where primary_contact_wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "update site set og_contact_wss_user_id = null"
+                      + " where og_contact_wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "update delivery set dispatcher_wss_user_id = null"
+                      + " where dispatcher_wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "update delivery set driver_wss_user_id = null"
+                      + " where driver_wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          handle
+              .createUpdate("delete from driver where wss_user_id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+          return handle
+              .createUpdate("delete from wss_user where id in (<userIds>)")
+              .bindList("userIds", userIds)
+              .execute();
+        });
+  }
 }

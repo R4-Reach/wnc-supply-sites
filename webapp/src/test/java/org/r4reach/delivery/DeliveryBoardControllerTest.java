@@ -367,6 +367,88 @@ class DeliveryBoardControllerTest {
     }
   }
 
+  @Nested
+  class DropOffInventoryOnCompletion {
+
+    @Test
+    void setStatusCompletedUpdatesDropOffNeedsToAvailable() {
+      long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+      long toSiteId =
+          TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.DISTRIBUTION_CENTER));
+      TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "water", -1221);
+      TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "soap", -1222);
+
+      String publicKey =
+          DeliveryDao.createDelivery(
+              jdbiTest,
+              DeliveryDao.CreateDeliveryRequest.builder()
+                  .fromSiteId(fromSiteId)
+                  .toSiteId(toSiteId)
+                  .deliveryStatus(DeliveryStatus.DELIVERY_IN_PROGRESS)
+                  .items(List.of("water"))
+                  .build());
+
+      var response = controller.setStatus(DISPATCHER, publicKey, "DELIVERY_COMPLETED");
+
+      assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+      assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
+      assertThat(itemStatusForSite(toSiteId, "soap")).isEqualTo(ItemStatus.NEEDED.getText());
+    }
+
+    @Test
+    void updateToCompletedUpdatesNewlySavedItemsAtDropOff() {
+      long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+      long toSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.FOOD_PANTRY));
+      TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "gloves", -1223);
+      TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "batteries", -1224);
+
+      String publicKey =
+          DeliveryDao.createDelivery(
+              jdbiTest,
+              DeliveryDao.CreateDeliveryRequest.builder()
+                  .fromSiteId(fromSiteId)
+                  .toSiteId(toSiteId)
+                  .deliveryStatus(DeliveryStatus.DELIVERY_IN_PROGRESS)
+                  .items(List.of("water"))
+                  .build());
+
+      var view =
+          controller.update(
+              DISPATCHER,
+              publicKey,
+              fromSiteId,
+              toSiteId,
+              "DELIVERY_COMPLETED",
+              "2026-06-01",
+              null,
+              null,
+              null,
+              List.of("gloves", "batteries"));
+
+      assertThat(view.getViewName()).isEqualTo("redirect:/dispatch/deliveries/" + publicKey);
+      assertThat(itemStatusForSite(toSiteId, "gloves")).isEqualTo(ItemStatus.NEEDED.getText());
+      assertThat(itemStatusForSite(toSiteId, "batteries")).isEqualTo(ItemStatus.NEEDED.getText());
+    }
+  }
+
+  private static String itemStatusForSite(long siteId, String itemName) {
+    return jdbiTest.withHandle(
+        handle ->
+            handle
+                .createQuery(
+                    """
+                    select ist.name
+                    from site_item si
+                    join item i on i.id = si.item_id
+                    join item_status ist on ist.id = si.item_status_id
+                    where si.site_id = :siteId and i.name = :itemName
+                    """)
+                .bind("siteId", siteId)
+                .bind("itemName", itemName)
+                .mapTo(String.class)
+                .one());
+  }
+
   private static long insertDriver(String name, String phone) {
     DispatchDao.createDriver(jdbiTest, phone, name);
     return DispatchDao.fetchAll(jdbiTest).stream()

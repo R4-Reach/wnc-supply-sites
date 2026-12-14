@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
 import org.r4reach.auth.user.UserRoleService;
 import org.r4reach.data.SiteType;
+import org.r4reach.delivery.DeliveryStatus;
 import org.r4reach.manage.SelectSiteController.SiteSelection;
 import org.r4reach.util.PhoneNumberUtil;
 import org.r4reach.util.PiiCrypto;
@@ -599,5 +600,200 @@ public class ManageSiteDao {
                 .bind("siteId", siteId)
                 .bind("siteTypeName", siteType.getText())
                 .execute());
+  }
+
+  private static final List<String> FINISHED_DELIVERY_STATUSES =
+      List.of(
+          DeliveryStatus.DELIVERY_COMPLETED.getAirtableName(),
+          DeliveryStatus.DELIVERY_CANCELLED.getAirtableName());
+
+  @Data
+  @NoArgsConstructor
+  @AllArgsConstructor
+  public static class SiteDeletePreview {
+    long id;
+    String name;
+    String county;
+    String state;
+    String siteType;
+    boolean active;
+    List<Long> blockingDeliveryNumbers;
+  }
+
+  @Data
+  @AllArgsConstructor
+  public static class SiteDeleteResult {
+    int deletedCount;
+    List<Long> blockingDeliveryNumbers;
+  }
+
+  /**
+   * Fetches site metadata and any active (not completed/cancelled) delivery numbers for the delete
+   * preview table.
+   */
+  public static List<SiteDeletePreview> fetchSitesForDeletion(Jdbi jdbi, List<Long> siteIds) {
+    if (siteIds == null || siteIds.isEmpty()) {
+      return List.of();
+    }
+    List<SiteDeletePreview> rows =
+        jdbi.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select
+                          s.id,
+                          s.name,
+                          c.name county,
+                          c.state,
+                          st.name siteType,
+                          s.active
+                        from site s
+                        join county c on c.id = s.county_id
+                        join site_type st on st.id = s.site_type_id
+                        where s.id in (<siteIds>)
+                        order by s.id
+                        """)
+                    .bindList("siteIds", siteIds)
+                    .mapToBean(SiteDeletePreview.class)
+                    .list());
+    for (SiteDeletePreview row : rows) {
+      List<Long> deliveryNumbers =
+          jdbi.withHandle(
+              handle ->
+                  handle
+                      .createQuery(
+                          """
+                          select distinct d.wss_id
+                          from delivery d
+                          where (d.from_site_id = :siteId or d.to_site_id = :siteId)
+                            and coalesce(d.delivery_status, '') not in (<finishedStatuses>)
+                          order by d.wss_id
+                          """)
+                      .bind("siteId", row.getId())
+                      .bindList("finishedStatuses", FINISHED_DELIVERY_STATUSES)
+                      .mapTo(Long.class)
+                      .list());
+      row.setBlockingDeliveryNumbers(deliveryNumbers);
+    }
+    return rows;
+  }
+
+  /**
+   * Permanently deletes the sites matching {@code siteIds} along with their inventory, audits,
+   * distance-matrix entries, manager links, and volunteer-delivery records. Finished (completed or
+   * cancelled) deliveries have their site text snapshot preserved and are unlinked before deleting;
+   * active deliveries block deletion and their numbers are returned instead.
+   */
+  public static SiteDeleteResult deleteSitesByIds(Jdbi jdbi, List<Long> siteIds) {
+    if (siteIds == null || siteIds.isEmpty()) {
+      return new SiteDeleteResult(0, List.of());
+    }
+    return jdbi.inTransaction(
+        handle -> {
+          List<Long> existingIds =
+              handle
+                  .createQuery("select id from site where id in (<siteIds>)")
+                  .bindList("siteIds", siteIds)
+                  .mapTo(Long.class)
+                  .list();
+          if (existingIds.isEmpty()) {
+            return new SiteDeleteResult(0, List.of());
+          }
+          List<Long> blocking =
+              handle
+                  .createQuery(
+                      """
+                      select distinct d.wss_id
+                      from delivery d
+                      where (d.from_site_id in (<siteIds>) or d.to_site_id in (<siteIds>))
+                        and coalesce(d.delivery_status, '') not in (<finishedStatuses>)
+                      order by d.wss_id
+                      """)
+                  .bindList("siteIds", existingIds)
+                  .bindList("finishedStatuses", FINISHED_DELIVERY_STATUSES)
+                  .mapTo(Long.class)
+                  .list();
+          if (!blocking.isEmpty()) {
+            return new SiteDeleteResult(0, blocking);
+          }
+          handle
+              .createUpdate(
+                  """
+                  update delivery d
+                  set pickup_site_name = coalesce(d.pickup_site_name, s.name),
+                      pickup_address = coalesce(d.pickup_address, s.address),
+                      pickup_city = coalesce(d.pickup_city, s.city),
+                      pickup_state = coalesce(d.pickup_state, c.state),
+                      from_site_id = null
+                  from site s
+                  join county c on c.id = s.county_id
+                  where d.from_site_id = s.id
+                    and d.from_site_id in (<siteIds>)
+                  """)
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate(
+                  """
+                  update delivery d
+                  set dropoff_site_name = coalesce(d.dropoff_site_name, s.name),
+                      dropoff_address = coalesce(d.dropoff_address, s.address),
+                      dropoff_city = coalesce(d.dropoff_city, s.city),
+                      dropoff_state = coalesce(d.dropoff_state, c.state),
+                      to_site_id = null
+                  from site s
+                  join county c on c.id = s.county_id
+                  where d.to_site_id = s.id
+                    and d.to_site_id in (<siteIds>)
+                  """)
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate(
+                  """
+                  delete from volunteer_delivery_item
+                  where volunteer_delivery_id in (
+                    select id from volunteer_delivery where site_id in (<siteIds>)
+                  )
+                  or site_item_id in (
+                    select id from site_item where site_id in (<siteIds>)
+                  )
+                  """)
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate("delete from volunteer_delivery where site_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate("delete from site_item_audit where site_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate("delete from site_audit_trail where site_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate(
+                  "delete from site_distance_matrix"
+                      + " where site1_id in (<siteIds>) or site2_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate("delete from wss_user_sites where site_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          handle
+              .createUpdate("delete from site_item where site_id in (<siteIds>)")
+              .bindList("siteIds", existingIds)
+              .execute();
+          int deleted =
+              handle
+                  .createUpdate("delete from site where id in (<siteIds>)")
+                  .bindList("siteIds", existingIds)
+                  .execute();
+          return new SiteDeleteResult(deleted, List.of());
+        });
   }
 }

@@ -21,7 +21,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.statement.Query;
 import org.jdbi.v3.core.statement.StatementContext;
+import org.r4reach.data.ItemStatus;
+import org.r4reach.data.SiteType;
 import org.r4reach.incoming.webhook.NeedsMatchingController;
+import org.r4reach.manage.inventory.InventoryDao;
 import org.r4reach.util.PhoneNumberUtil;
 import org.r4reach.util.PiiCrypto;
 import org.r4reach.util.SecretCodeGenerator;
@@ -31,6 +34,16 @@ public class DeliveryDao {
 
   public static void updateDeliveryStatus(
       Jdbi jdbi, String publicKey, DeliveryStatus deliveryStatus) {
+    String previousStatus =
+        jdbi.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        "select delivery_status from delivery where public_url_key = :publicKey")
+                    .bind("publicKey", publicKey)
+                    .mapTo(String.class)
+                    .findOne()
+                    .orElse(null));
     String update =
         """
       update delivery
@@ -44,6 +57,87 @@ public class DeliveryDao {
                 .bind("publicKey", publicKey)
                 .bind("deliveryStatus", deliveryStatus.getAirtableName())
                 .execute());
+    if (deliveryStatus == DeliveryStatus.DELIVERY_COMPLETED
+        && !DeliveryStatus.DELIVERY_COMPLETED.getAirtableName().equals(previousStatus)) {
+      applyDropOffInventoryOnCompletion(jdbi, publicKey);
+    }
+  }
+
+  /**
+   * Updates the drop-off site's inventory when a delivery is completed: matching delivery items
+   * listed as Needed or Urgently Needed become Available at non-pantry sites, while at Food
+   * Pantries only Urgently Needed moves to Needed (keeping needs listed).
+   */
+  public static void applyDropOffInventoryOnCompletion(Jdbi jdbi, String publicKey) {
+    record DropOffSite(long siteId, String siteTypeName) {}
+    var dropOff =
+        jdbi.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select d.to_site_id, st.name as site_type_name
+                        from delivery d
+                        join site s on s.id = d.to_site_id
+                        left join site_type st on st.id = s.site_type_id
+                        where d.public_url_key = :publicKey
+                        """)
+                    .bind("publicKey", publicKey)
+                    .map(
+                        (rs, ctx) ->
+                            new DropOffSite(
+                                rs.getLong("to_site_id"), rs.getString("site_type_name")))
+                    .findOne()
+                    .orElse(null));
+    if (dropOff == null) {
+      return;
+    }
+
+    boolean isFoodPantry = SiteType.FOOD_PANTRY.getText().equals(dropOff.siteTypeName());
+    var sourceStatuses =
+        isFoodPantry
+            ? List.of(ItemStatus.URGENTLY_NEEDED.getText())
+            : List.of(ItemStatus.URGENTLY_NEEDED.getText(), ItemStatus.NEEDED.getText());
+    String targetStatus =
+        isFoodPantry ? ItemStatus.NEEDED.getText() : ItemStatus.AVAILABLE.getText();
+
+    var matchingItems =
+        jdbi.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select distinct i.name
+                        from site_item si
+                        join item i on i.id = si.item_id
+                        join item_status ist on ist.id = si.item_status_id
+                        where si.site_id = :siteId
+                          and ist.name in (<sourceStatuses>)
+                          and (
+                            i.id in (
+                              select di.item_id
+                              from delivery_item di
+                              join delivery d on d.id = di.delivery_id
+                              where d.public_url_key = :publicKey
+                                and di.item_id is not null
+                            )
+                            or lower(i.name) in (
+                              select lower(di.item_name)
+                              from delivery_item di
+                              join delivery d on d.id = di.delivery_id
+                              where d.public_url_key = :publicKey
+                                and di.item_name is not null
+                            )
+                          )
+                        """)
+                    .bind("siteId", dropOff.siteId())
+                    .bindList("sourceStatuses", sourceStatuses)
+                    .bind("publicKey", publicKey)
+                    .mapTo(String.class)
+                    .list());
+    for (String itemName : matchingItems) {
+      InventoryDao.updateItemStatus(jdbi, dropOff.siteId(), itemName, targetStatus);
+    }
   }
 
   /** All deliveries, newest target date first — the data behind the dispatcher deliveries board. */

@@ -6,7 +6,9 @@ import static org.r4reach.TestConfiguration.jdbiTest;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.r4reach.auth.UserRole;
 import org.r4reach.auth.setup.password.SetupPasswordHelper;
+import org.r4reach.auth.user.UserRoleService;
 import org.r4reach.vehicletype.VehicleType;
 import org.r4reach.vehicletype.VehicleTypeDao;
 
@@ -32,6 +34,7 @@ class DispatchDaoTest {
     assertThat(row.getPhone()).isEqualTo(PHONE);
     assertThat(row.isActive()).isTrue();
     assertThat(row.getVehicleTypeId()).isNull();
+    assertThat(UserRoleService.fetchRolesForPhone(jdbiTest, PHONE)).contains(UserRole.DRIVER);
   }
 
   @Test
