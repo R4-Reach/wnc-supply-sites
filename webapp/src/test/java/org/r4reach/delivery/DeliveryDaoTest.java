@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.r4reach.TestConfiguration;
+import org.r4reach.data.ItemStatus;
+import org.r4reach.data.SiteType;
 import org.r4reach.dispatch.DispatchDao;
 import org.r4reach.util.PiiCrypto;
 
@@ -203,6 +205,112 @@ class DeliveryDaoTest {
 
     Delivery created = DeliveryDao.fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
     assertThat(created.getItemList()).containsExactly("Water");
+  }
+
+  @Test
+  void updateDeliveryStatusUpdatesDropOffInventoryOnCompletionForNonFoodPantry() {
+    long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+    TestConfiguration.addItemToSite(fromSiteId, ItemStatus.AVAILABLE, "water", -1201);
+
+    long toSiteId =
+        TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.DISTRIBUTION_CENTER));
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "water", -1202);
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "gloves", -1203);
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.OVERSUPPLY, "batteries", -1204);
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "soap", -1205);
+
+    String publicKey =
+        DeliveryDao.createDelivery(
+            jdbiTest,
+            DeliveryDao.CreateDeliveryRequest.builder()
+                .fromSiteId(fromSiteId)
+                .toSiteId(toSiteId)
+                .deliveryStatus(DeliveryStatus.DELIVERY_IN_PROGRESS)
+                .items(List.of("water", "gloves", "batteries"))
+                .build());
+
+    DeliveryDao.updateDeliveryStatus(jdbiTest, publicKey, DeliveryStatus.DELIVERY_COMPLETED);
+
+    assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
+    assertThat(itemStatusForSite(toSiteId, "gloves")).isEqualTo(ItemStatus.AVAILABLE.getText());
+    assertThat(itemStatusForSite(toSiteId, "batteries")).isEqualTo(ItemStatus.OVERSUPPLY.getText());
+    assertThat(itemStatusForSite(toSiteId, "soap")).isEqualTo(ItemStatus.NEEDED.getText());
+    assertThat(itemStatusForSite(fromSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
+
+    int auditCount =
+        jdbiTest.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select count(*)
+                        from site_item_audit sia
+                        join item i on i.id = sia.item_id
+                        where sia.site_id = :siteId
+                          and i.name = 'water'
+                          and sia.new_value = 'Available'
+                        """)
+                    .bind("siteId", toSiteId)
+                    .mapTo(Integer.class)
+                    .one());
+    assertThat(auditCount).isEqualTo(1);
+
+    // Re-applying completion when already completed must not re-update inventory.
+    jdbiTest.withHandle(
+        handle ->
+            handle
+                .createUpdate(
+                    """
+                    update site_item
+                    set item_status_id = (select id from item_status where name = 'Needed')
+                    where site_id = :siteId
+                      and item_id = (select id from item where name = 'water')
+                    """)
+                .bind("siteId", toSiteId)
+                .execute());
+    DeliveryDao.updateDeliveryStatus(jdbiTest, publicKey, DeliveryStatus.DELIVERY_COMPLETED);
+    assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.NEEDED.getText());
+  }
+
+  @Test
+  void updateDeliveryStatusUpdatesUrgentlyNeededOnlyAtFoodPantry() {
+    long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+    long toSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.FOOD_PANTRY));
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "water", -1206);
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "gloves", -1207);
+
+    String publicKey =
+        DeliveryDao.createDelivery(
+            jdbiTest,
+            DeliveryDao.CreateDeliveryRequest.builder()
+                .fromSiteId(fromSiteId)
+                .toSiteId(toSiteId)
+                .deliveryStatus(DeliveryStatus.DELIVERY_IN_PROGRESS)
+                .items(List.of("water", "gloves"))
+                .build());
+
+    DeliveryDao.updateDeliveryStatus(jdbiTest, publicKey, DeliveryStatus.DELIVERY_COMPLETED);
+
+    assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.NEEDED.getText());
+    assertThat(itemStatusForSite(toSiteId, "gloves")).isEqualTo(ItemStatus.NEEDED.getText());
+  }
+
+  private static String itemStatusForSite(long siteId, String itemName) {
+    return jdbiTest.withHandle(
+        handle ->
+            handle
+                .createQuery(
+                    """
+                    select ist.name
+                    from site_item si
+                    join item i on i.id = si.item_id
+                    join item_status ist on ist.id = si.item_status_id
+                    where si.site_id = :siteId and i.name = :itemName
+                    """)
+                .bind("siteId", siteId)
+                .bind("itemName", itemName)
+                .mapTo(String.class)
+                .one());
   }
 
   private static long siteIdByName(String name) {

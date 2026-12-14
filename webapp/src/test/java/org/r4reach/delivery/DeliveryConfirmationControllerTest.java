@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.r4reach.TestConfiguration.jdbiTest;
 import static org.r4reach.delivery.DeliveryDao.fetchDeliveryByPublicKey;
 
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.r4reach.TestConfiguration;
+import org.r4reach.data.ItemStatus;
+import org.r4reach.data.SiteType;
 import org.r4reach.twilio.sms.SmsSender;
 
 class DeliveryConfirmationControllerTest {
@@ -133,5 +136,56 @@ class DeliveryConfirmationControllerTest {
         () ->
             controller.confirmDriverStatus(
                 delivery.getPublicKey(), "INCORRECT", DriverStatus.DRIVER_EN_ROUTE.name()));
+  }
+
+  @Test
+  void arrivedAtDropOffUpdatesDropOffInventory() {
+    long fromSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+    long toSiteId = TestConfiguration.getSiteId(TestConfiguration.addSite(SiteType.SUPPLY_HUB));
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "water", -1211);
+    TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "gloves", -1212);
+
+    Delivery delivery = DeliveryHelper.withNewDelivery(fromSiteId, toSiteId);
+    ConfirmationDao.dispatcherConfirm(jdbiTest, delivery.getPublicKey());
+    delivery = fetchDeliveryByPublicKey(jdbiTest, delivery.getPublicKey()).orElseThrow();
+    String publicKey = delivery.getPublicKey();
+    delivery
+        .getConfirmations()
+        .forEach(
+            confirmation ->
+                ConfirmationDao.confirmDelivery(
+                    jdbiTest,
+                    publicKey,
+                    DeliveryConfirmation.ConfirmRole.valueOf(confirmation.getConfirmRole())));
+    DeliveryDao.setDeliveryItems(jdbiTest, publicKey, List.of("water", "gloves"));
+    DeliveryDao.updateDeliveryStatus(jdbiTest, publicKey, DeliveryStatus.CONFIRMED);
+    delivery = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
+
+    controller.confirmDriverStatus(
+        publicKey, delivery.getDriverCode(), DriverStatus.ARRIVED_AT_DROP_OFF.name());
+
+    Delivery completed = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
+    assertThat(completed.getDeliveryStatus())
+        .isEqualTo(DeliveryStatus.DELIVERY_COMPLETED.getAirtableName());
+    assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
+    assertThat(itemStatusForSite(toSiteId, "gloves")).isEqualTo(ItemStatus.AVAILABLE.getText());
+  }
+
+  private static String itemStatusForSite(long siteId, String itemName) {
+    return jdbiTest.withHandle(
+        handle ->
+            handle
+                .createQuery(
+                    """
+                    select ist.name
+                    from site_item si
+                    join item i on i.id = si.item_id
+                    join item_status ist on ist.id = si.item_status_id
+                    where si.site_id = :siteId and i.name = :itemName
+                    """)
+                .bind("siteId", siteId)
+                .bind("itemName", itemName)
+                .mapTo(String.class)
+                .one());
   }
 }

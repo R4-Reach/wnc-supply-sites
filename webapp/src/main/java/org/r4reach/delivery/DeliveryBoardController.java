@@ -325,6 +325,10 @@ public class DeliveryBoardController {
             .dispatcherNotes(dispatcherNotes)
             .build());
     DeliveryDao.setDeliveryItems(jdbi, publicUrlKey, cleanedItems);
+    if (current != DeliveryStatus.DELIVERY_COMPLETED
+        && newStatus == DeliveryStatus.DELIVERY_COMPLETED) {
+      DeliveryDao.applyDropOffInventoryOnCompletion(jdbi, publicUrlKey);
+    }
     return new ModelAndView("redirect:" + buildDetailLink(publicUrlKey));
   }
 

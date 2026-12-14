@@ -130,3 +130,29 @@
   color: var(--text);
   word-break: break-word;
 }
+
+@media (min-width: 769px) {
+  /* Lock the desktop board container to the viewport height so the horizontal scrollbar stays
+     pinned at the bottom of the screen instead of requiring a page-level vertical scroll first. */
+  body:has(.kanban-board) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  body:has(.kanban-board) .page-sub-header,
+  body:has(.kanban-board) .board-toolbar {
+    flex: 0 0 auto;
+  }
+
+  .kanban-board {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-bottom: 8px;
+  }
+
+  .kanban-column {
+    max-height: 100%;
+  }
+}

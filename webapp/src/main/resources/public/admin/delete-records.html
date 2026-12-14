@@ -1,0 +1,90 @@
+<html xmlns="http://www.w3.org/1999/html" lang="en">
+<head>
+  <title>WNC Supply Sites - {{pageTitle}}</title>
+  <link rel="stylesheet" href="../style.css"/>
+  <link rel="stylesheet" href="../mobile.css"/>
+  <link rel="stylesheet" href="delete-deliveries.css"/>
+  {{> header-include }}
+</head>
+<body>
+{{> header }}
+
+<div class="page-sub-header horizontal">
+  <div class="back-link">
+    <a href="/admin">[&larr; Go Back]</a>
+  </div>
+  <span class="page-title-sub-header">{{pageTitle}}</span>
+</div>
+
+<div class="delete-deliveries-container">
+
+  {{#deletedMessage}}
+  <div class="delete-success">{{.}}</div>
+  {{/deletedMessage}}
+
+  {{#errorMessage}}
+  <div class="errorMessage delete-banner">{{.}}</div>
+  {{/errorMessage}}
+
+  {{#missingMessage}}
+  <div class="delete-warning">{{.}}</div>
+  {{/missingMessage}}
+
+  <form class="lookup-form" method="get" action="{{lookupAction}}">
+    <fieldset class="delete-section">
+      <legend>Look Up Records to Delete</legend>
+      <p class="delete-hint">{{inputHint}}</p>
+      <div class="lookup-row">
+        <label for="delete-query">{{inputLabel}}</label>
+        <input type="text"
+               id="delete-query"
+               name="query"
+               value="{{queryInput}}"
+               placeholder="{{placeholder}}"
+               autocomplete="off"
+               required/>
+        <button type="submit" class="nav-button">Look up</button>
+      </div>
+    </fieldset>
+  </form>
+
+  {{#hasMatches}}
+  <section class="delete-preview">
+    <h2>Review Matching Records ({{matchCountLabel}})</h2>
+    <p class="delete-danger-note">{{dangerNote}}</p>
+
+    <table class="delete-preview-table">
+      <thead>
+      <tr>
+        {{#headers}}
+        <th>{{.}}</th>
+        {{/headers}}
+      </tr>
+      </thead>
+      <tbody>
+      {{#rows}}
+      <tr>
+        {{#cells}}
+        <td>{{.}}</td>
+        {{/cells}}
+      </tr>
+      {{/rows}}
+      </tbody>
+    </table>
+
+    {{#canConfirmDelete}}
+    <form class="confirm-delete-form" method="post" action="{{deleteAction}}">
+      <input type="hidden" name="confirmedValues" value="{{confirmedValues}}"/>
+      <button type="submit" class="nav-button delete-confirm-button">
+        Permanently delete {{matchCountLabel}}
+      </button>
+      <a href="{{lookupAction}}">Cancel</a>
+    </form>
+    {{/canConfirmDelete}}
+  </section>
+  {{/hasMatches}}
+
+</div>
+
+</body>
+</html>
