@@ -145,19 +145,23 @@ class DeliveryConfirmationControllerTest {
     TestConfiguration.addItemToSite(toSiteId, ItemStatus.NEEDED, "water", -1211);
     TestConfiguration.addItemToSite(toSiteId, ItemStatus.URGENTLY_NEEDED, "gloves", -1212);
 
-    String publicKey =
-        DeliveryDao.createDelivery(
-            jdbiTest,
-            DeliveryDao.CreateDeliveryRequest.builder()
-                .fromSiteId(fromSiteId)
-                .toSiteId(toSiteId)
-                .deliveryStatus(DeliveryStatus.CONFIRMED)
-                .items(List.of("water", "gloves"))
-                .build());
-    Delivery delivery = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
+    Delivery delivery = DeliveryHelper.withNewDelivery(fromSiteId, toSiteId);
+    ConfirmationDao.dispatcherConfirm(jdbiTest, delivery.getPublicKey());
+    delivery = fetchDeliveryByPublicKey(jdbiTest, delivery.getPublicKey()).orElseThrow();
+    String publicKey = delivery.getPublicKey();
+    delivery
+        .getConfirmations()
+        .forEach(
+            confirmation ->
+                ConfirmationDao.confirmDelivery(
+                    jdbiTest,
+                    publicKey,
+                    DeliveryConfirmation.ConfirmRole.valueOf(confirmation.getConfirmRole())));
+    DeliveryDao.setDeliveryItems(jdbiTest, publicKey, List.of("water", "gloves"));
+    delivery = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
 
     controller.confirmDriverStatus(
-        delivery.getPublicKey(), delivery.getDriverCode(), DriverStatus.ARRIVED_AT_DROP_OFF.name());
+        publicKey, delivery.getDriverCode(), DriverStatus.ARRIVED_AT_DROP_OFF.name());
 
     Delivery completed = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
     assertThat(completed.getDeliveryStatus())

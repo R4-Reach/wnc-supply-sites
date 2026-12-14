@@ -246,10 +246,9 @@ class DeliveryDaoTest {
                         select count(*)
                         from site_item_audit sia
                         join item i on i.id = sia.item_id
-                        join item_status ist on ist.id = sia.new_item_status_id
                         where sia.site_id = :siteId
                           and i.name = 'water'
-                          and ist.name = 'Available'
+                          and sia.new_value = 'Available'
                         """)
                     .bind("siteId", toSiteId)
                     .mapTo(Integer.class)
