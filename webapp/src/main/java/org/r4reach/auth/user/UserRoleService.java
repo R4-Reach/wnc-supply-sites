@@ -1,5 +1,6 @@
 package org.r4reach.auth.user;
 
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.jdbi.v3.core.Jdbi;
 import org.r4reach.auth.UserRole;
@@ -58,5 +59,29 @@ public class UserRoleService {
                 .bind("phoneHmac", PiiCrypto.blindIndex(phone))
                 .bind("role", role.name())
                 .execute());
+  }
+
+  /** Returns all roles explicitly granted to the user with {@code phoneInput}. */
+  public static List<UserRole> fetchRolesForPhone(Jdbi jdbi, String phoneInput) {
+    if (!PhoneNumberUtil.isValid(phoneInput)) {
+      return List.of();
+    }
+    String phone = PhoneNumberUtil.toCanonical(phoneInput);
+    List<String> roleNames =
+        jdbi.withHandle(
+            handle ->
+                handle
+                    .createQuery(
+                        """
+                        select role.name
+                        from wss_user wu
+                        join wss_user_roles wur on wur.wss_user_id = wu.id
+                        join wss_user_role role on role.id = wur.wss_user_role_id
+                        where wu.phone_hmac = :phoneHmac
+                        """)
+                    .bind("phoneHmac", PiiCrypto.blindIndex(phone))
+                    .mapTo(String.class)
+                    .list());
+    return roleNames.stream().map(UserRole::valueOf).toList();
   }
 }
