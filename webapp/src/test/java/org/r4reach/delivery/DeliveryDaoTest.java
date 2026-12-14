@@ -233,8 +233,7 @@ class DeliveryDaoTest {
 
     assertThat(itemStatusForSite(toSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
     assertThat(itemStatusForSite(toSiteId, "gloves")).isEqualTo(ItemStatus.AVAILABLE.getText());
-    assertThat(itemStatusForSite(toSiteId, "batteries"))
-        .isEqualTo(ItemStatus.OVERSUPPLY.getText());
+    assertThat(itemStatusForSite(toSiteId, "batteries")).isEqualTo(ItemStatus.OVERSUPPLY.getText());
     assertThat(itemStatusForSite(toSiteId, "soap")).isEqualTo(ItemStatus.NEEDED.getText());
     assertThat(itemStatusForSite(fromSiteId, "water")).isEqualTo(ItemStatus.AVAILABLE.getText());
 

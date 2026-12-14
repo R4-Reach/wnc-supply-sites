@@ -27,8 +27,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * Data-admin tools for permanently deleting users, sites, and drivers. Mirrors the
- * typed-identifier lookup & confirmation workflow used for deleting deliveries, gated to {@link
+ * Data-admin tools for permanently deleting users, sites, and drivers. Mirrors the typed-identifier
+ * lookup & confirmation workflow used for deleting deliveries, gated to {@link
  * UserRole#DATA_ADMIN}.
  */
 @Slf4j
@@ -381,7 +381,8 @@ public class AdminDeleteController {
 
     String itemsParam =
         parsed.getValues().stream().map(Object::toString).collect(Collectors.joining(","));
-    ManageSiteDao.SiteDeleteResult result = ManageSiteDao.deleteSitesByIds(jdbi, parsed.getValues());
+    ManageSiteDao.SiteDeleteResult result =
+        ManageSiteDao.deleteSitesByIds(jdbi, parsed.getValues());
     if (!result.getBlockingDeliveryNumbers().isEmpty()) {
       return new ModelAndView("redirect:" + PATH_DELETE_SITES + "?query=" + encode(itemsParam));
     }

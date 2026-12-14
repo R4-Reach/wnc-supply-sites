@@ -74,9 +74,7 @@ class AdminDeleteControllerTest {
   @Test
   void allDeleteEndpointsGateOnDataAdmin() {
     assertThat(
-            controller
-                .deleteUsersPage(NOT_DATA_ADMIN, ADMIN_PHONE, null, null, null)
-                .getViewName())
+            controller.deleteUsersPage(NOT_DATA_ADMIN, ADMIN_PHONE, null, null, null).getViewName())
         .isEqualTo("redirect:/");
     assertThat(controller.deleteUsers(NOT_DATA_ADMIN, ADMIN_PHONE, "15551112222").getViewName())
         .isEqualTo("redirect:/");
@@ -173,7 +171,9 @@ class AdminDeleteControllerTest {
                 .items(List.of("Water"))
                 .build());
     long deliveryNumber =
-        DeliveryDao.fetchDeliveryByPublicKey(jdbiTest, deliveryKey).orElseThrow().getDeliveryNumber();
+        DeliveryDao.fetchDeliveryByPublicKey(jdbiTest, deliveryKey)
+            .orElseThrow()
+            .getDeliveryNumber();
 
     // Blocked while active delivery references the site, displaying comma-separated numbers.
     mockMvc
