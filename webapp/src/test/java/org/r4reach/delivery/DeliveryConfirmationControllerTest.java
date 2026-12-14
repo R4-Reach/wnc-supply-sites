@@ -158,6 +158,7 @@ class DeliveryConfirmationControllerTest {
                     publicKey,
                     DeliveryConfirmation.ConfirmRole.valueOf(confirmation.getConfirmRole())));
     DeliveryDao.setDeliveryItems(jdbiTest, publicKey, List.of("water", "gloves"));
+    DeliveryDao.updateDeliveryStatus(jdbiTest, publicKey, DeliveryStatus.CONFIRMED);
     delivery = fetchDeliveryByPublicKey(jdbiTest, publicKey).orElseThrow();
 
     controller.confirmDriverStatus(
